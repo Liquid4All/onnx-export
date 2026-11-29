@@ -394,6 +394,29 @@ The requests are the model cards' (a ticket, an invoice, two parcel tickets in o
 
 Known limits: on the CPU EP q8 and q8f16 can exceed their KL bound (int8 activations, [3.1b](#31b-lfm3-text-models)), in cells that depend on the CPU: d1-2B's q8 ticket and picture and q8f16 picture on arm64 (5.3e-4 to 6.7e-4; x86-64 keeps them under 5e-4), and d1-Omni-2B's q8 ticket (8.5e-4 on x86-64, 5.7e-4 on arm64) and q8 clip on x86-64 (1.6e-3). d1-Omni-2B's picture reads box edges as 1000-way distributions, which are sensitive in this checkpoint: there fp16 on CUDA, q8 and q8f16 are over their bounds but under bf16 PyTorch's KL, and the answers hold. On its spoken question q8 and q8f16 are over their bounds: the int8 rounding of the weights, which the float32 reference loaded with the q8 bundle's weights reproduces. That rounding moves the `speech` answer's probability (0.574) by 0.023 to 0.024 on CUDA; with the CPU EP's int8 activations the move is 0.010 to 0.042, over the 3e-2 of `test_answers` with q8 on x86-64 and with q8f16 on arm64. The runtime reads one packed row per forward (the graph's GroupQueryAttention assumes no padding), the set mask is a dense `[B, 1, S, S]` bias, and video goes through the vision encoder but no test covers it. `d1.config` takes `D1Model` with `d1_attention: "set"` only.
 
+#### OpenVINO (CPU, GPU, Intel NPU)
+
+```bash
+uv sync --extra openvino   # openvino, nncf and optimum-intel (pinned in pyproject.toml)
+uv run --extra openvino d1-openvino-export -m LiquidAI/d1-2B exports/d1-2B-OpenVINO   # int8 sym
+uv run --extra openvino d1-openvino-export -m LiquidAI/d1-Omni-2B --weight-format fp16 \
+    exports/d1-Omni-2B-OpenVINO-fp16
+uv run --extra openvino d1-infer --model exports/d1-2B-OpenVINO --request samples/d1/ticket.json \
+    --device NPU
+uv run --extra openvino pytest tests/test_d1/test_tiny_openvino.py -v   # no download, CPU
+```
+
+`d1-openvino-export` (`liquidonnx.d1.ov_export`) registers a `d1` export config with optimum-intel's `TasksManager` and exports the checkpoint's `D1Model` through `optimum.exporters.openvino.export_from_model`: `openvino_text_embeddings_model`, `openvino_vision_embeddings_model` (raster-order patches), `openvino_audio_encoder_model` (d1-Omni-2B) and `openvino_language_model`, beside the checkpoint's files. The language model takes `inputs_embeds` with the media rows merged on the host, `attention_mask`, `question_ids` and `slot_positions` (the ONNX decoder's) and returns `logits` and `hidden_states`; it has no NonZero or ScatterND, so it compiles for the NPU at static shapes. `--weight-format` is `int8` (int8 symmetric weights, every IR, the default), `int4` (symmetric, groups of 128), `fp16` or `fp32`.
+
+`d1-infer --device` runs a folder with `d1.session`'s `OvSystemOne`: the same host code as `OrtSystemOne`, with the text embeddings on the CPU, the encoders and the language model on the device. The CPU and GPU compile each IR once with the f32 inference hint (the GPU's f16 default fails on a Concat) and run every row and clip at its own length. The NPU takes static shapes: each row is right-padded to 256, 1024, 2176 or 4352 tokens (the lengths the d1 NPU runs used; longer rows raise) and its slots to a multiple of 32, each clip to 640, 1280, 2560, 5120 or 10240 frames (only 640 has run on the NPU; the audio IR's `feature_lengths` keeps padded clips exact), and each shape is compiled once, cached in `~/.cache/liquidonnx/openvino`, the language model plain at 256 tokens and through NPUW with folding above. optimum-intel's release 2.2.0 predates its LFM3 support, so the extra installs a commit of its main. The extra installs OpenVINO's PyPI release (2026.4.1), which the NPU path has not run on; the d1 NPU runs used the nightly with the LFM3 NPU fixes:
+
+```bash
+uv pip install --prerelease=allow --index-strategy unsafe-best-match \
+    --extra-index-url https://storage.openvinotoolkit.org/simple/wheels/nightly \
+    openvino==2027.0.0.dev20261121 openvino-tokenizers==2027.0.0.0.dev20261121
+uv run --no-sync d1-infer --model exports/d1-2B-OpenVINO --request samples/d1/ticket.json --device NPU
+```
+
 ### 3.2 LFM2-VL Vision-Language Models
 
 ```bash
