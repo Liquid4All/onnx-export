@@ -19,6 +19,14 @@ dependencies = [
     "packaging",  # onnxruntime-genai version check in genai_runtime
 ]
 
+[project.optional-dependencies]
+# d1-openvino-export and d1-infer --device (README 3.1f); optimum-intel is pinned in [tool.uv.sources]
+openvino = [
+    "openvino>=2026.0",  # floors of optimum-intel's setup.py
+    "nncf>=3.3.0",
+    "optimum-intel",
+]
+
 [project.scripts]
 # LFM2 text model tools
 lfm2-export = "liquidonnx.lfm2.export:main"
@@ -60,6 +68,7 @@ lfm3-omni-infer = "liquidonnx.lfm3_omni.infer:main"
 # d1 one-pass decision model tools
 d1-export = "liquidonnx.d1.export:main"
 d1-infer = "liquidonnx.d1.infer:main"
+d1-openvino-export = "liquidonnx.d1.ov_export:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -70,7 +79,14 @@ packages = ["src/liquidonnx"]
 
 # The nightly's CPU QMoE kernels decode LFM2-MoE much faster than 1.30.0.
 [tool.uv]
-override-dependencies = ["onnxruntime>=1.31.0.dev0"]
+override-dependencies = [
+    "onnxruntime>=1.31.0.dev0",
+    # past optimum-intel's and nncf's caps, which would move the whole lock
+    "transformers>=5.17.0",
+    "huggingface-hub>=1.31.0,<3.0",
+    "numpy>=2.2.0,<2.6",
+    "networkx>=2.5.1",
+]
 
 [[tool.uv.index]]
 name = "ort-nightly"
@@ -79,6 +95,8 @@ explicit = true  # only the packages pinned in [tool.uv.sources] come from this 
 
 [tool.uv.sources]
 onnxruntime = { index = "ort-nightly" }
+# main after LFM3 support (#2087); d1.ov_export uses its private helpers: re-test on a bump
+optimum-intel = { git = "https://github.com/huggingface/optimum-intel", rev = "f9f04d3ca85684e172bdd6601426bdce5b7e6faf" }
 
 [tool.pytest.ini_options]
 addopts = "-s"

@@ -72,15 +72,19 @@ def write_tokenizer(path: pathlib.Path):
     tokenizer.save(str(path))
 
 
+def add_host_code(folder: pathlib.Path) -> pathlib.Path:
+    """reference/'s files, the tokenizer and d1-2B's AutoConfig into a tiny export folder."""
+    shutil.copytree(REFERENCE, folder, dirs_exist_ok=True)
+    write_tokenizer(folder / "tokenizer.json")
+    config = json.loads((folder / "config.json").read_text())
+    config["auto_map"]["AutoConfig"] = "native_lfm3_vl.Lfm3VlConfig"
+    (folder / "config.json").write_text(json.dumps(config, indent=2))
+    return folder
+
+
 @pytest.fixture(scope="module")
 def export_with_host_code(tiny_export):
-    """The tiny export with reference/'s files, the tokenizer and d1-2B's AutoConfig."""
-    shutil.copytree(REFERENCE, tiny_export, dirs_exist_ok=True)
-    write_tokenizer(tiny_export / "tokenizer.json")
-    config = json.loads((tiny_export / "config.json").read_text())
-    config["auto_map"]["AutoConfig"] = "native_lfm3_vl.Lfm3VlConfig"
-    (tiny_export / "config.json").write_text(json.dumps(config, indent=2))
-    return tiny_export
+    return add_host_code(tiny_export)
 
 
 def test_system_one_batch(export_with_host_code):

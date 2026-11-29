@@ -51,6 +51,7 @@ uv run pytest tests/test_lfm3/test_config.py tests/test_lfm3/test_rope.py tests/
     tests/test_check_checkpoint.py -v  # in CI (check_python.yml)
 uv run pytest tests/test_lfm3_audio/test_runtime.py tests/test_lfm3_audio/test_audio_encoder.py \
     tests/test_lfm3_audio/test_depth.py -v -k "(tiny or sample or sampling or orders) and not onnx"  # in CI
+uv run --extra openvino pytest tests/test_d1/test_tiny_openvino.py -v  # not in CI (skipped without the extra)
 ```
 
 The other tests load large models and need the export in ./exports (README 5) - run specific tests
